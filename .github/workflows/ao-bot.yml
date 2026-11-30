@@ -1,0 +1,53 @@
+name: AO Zero Cross Bot
+
+on:
+  schedule:
+    - cron: "3,8,13,18,23,28,33,38,43,48,53,58 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ao-zero-cross-bot
+  cancel-in-progress: false
+
+jobs:
+
+  scan:
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 4
+
+    steps:
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install packages
+        run: pip install -r requirements.txt
+
+      - name: Run AO scanner
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: python ao_bot.py
+
+      - name: Save bot state
+        run: |
+          git config user.name "AO Zero Cross Bot"
+          git config user.email "actions@users.noreply.github.com"
+
+          git add state.json
+
+          if git diff --cached --quiet; then
+            echo "No state changes"
+          else
+            git commit -m "Update AO bot state"
+            git push
+          fi
