@@ -1,0 +1,11 @@
+name = "ao-zero-cross-bot"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[triggers]
+crons = ["3,8,13,18,23,28,33,38,43,48,53,58 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ao-bot-db"
+database_id = "8f65efc4-b812-4e90-90a6-6791c46c4e10"
