@@ -240,6 +240,116 @@ function price(p) {
   return p.toFixed(6);
 }
 
+
+function ema(values, period) {
+  if (values.length < period) return null;
+
+  const multiplier = 2 / (period + 1);
+  let value = values
+    .slice(0, period)
+    .reduce((a, b) => a + b, 0) / period;
+
+  for (let i = period; i < values.length; i++) {
+    value =
+      (values[i] - value) * multiplier +
+      value;
+  }
+
+  return value;
+}
+
+function detectPullback(candles) {
+  if (!candles || candles.length < 50) {
+    return {
+      status: "NO CLEAR TREND",
+      direction: "NEUTRAL",
+      trend: "NEUTRAL",
+      price: null
+    };
+  }
+
+  const closes = candles.map(c => c.close);
+  const ema20 = ema(closes, 20);
+  const ema50 = ema(closes, 50);
+  const priceNow = closes[closes.length - 1];
+
+  if (ema20 === null || ema50 === null) {
+    return {
+      status: "NO CLEAR TREND",
+      direction: "NEUTRAL",
+      trend: "NEUTRAL",
+      price: priceNow
+    };
+  }
+
+  let trend = "NEUTRAL";
+
+  if (ema20 > ema50) {
+    trend = "BULLISH";
+  } else if (ema20 < ema50) {
+    trend = "BEARISH";
+  }
+
+  const recent = closes.slice(-8);
+
+  if (trend === "BULLISH") {
+    const highest = Math.max(...recent);
+
+    if (priceNow < highest && priceNow >= ema50) {
+      return {
+        status: "ACTIVE",
+        direction: "BULLISH",
+        trend,
+        price: priceNow
+      };
+    }
+
+    if (
+      priceNow > ema20 &&
+      recent[recent.length - 2] <= ema20
+    ) {
+      return {
+        status: "ENDED",
+        direction: "BULLISH",
+        trend,
+        price: priceNow
+      };
+    }
+  }
+
+  if (trend === "BEARISH") {
+    const lowest = Math.min(...recent);
+
+    if (priceNow > lowest && priceNow <= ema50) {
+      return {
+        status: "ACTIVE",
+        direction: "BEARISH",
+        trend,
+        price: priceNow
+      };
+    }
+
+    if (
+      priceNow < ema20 &&
+      recent[recent.length - 2] >= ema20
+    ) {
+      return {
+        status: "ENDED",
+        direction: "BEARISH",
+        trend,
+        price: priceNow
+      };
+    }
+  }
+
+  return {
+    status: "IN TREND",
+    direction: trend,
+    trend,
+    price: priceNow
+  };
+}
+
 async function command(env, chatId, text) {
   const parts = text.trim().split(/\s+/);
   const cmd = parts[0].toLowerCase().split("@")[0];
@@ -259,6 +369,9 @@ Commands:
 /watch AAPL 1H
 /watch SPY 1D
 
+/pullback GBPUSD 1H
+/pullback EURUSD 4H
+
 /stop EURUSD 1H
 /list
 /status
@@ -268,6 +381,61 @@ Timeframes:
 
 You can use any Yahoo Finance-supported asset symbol.`
     );
+    return;
+  }
+
+  if (cmd === "/pullback") {
+    if (parts.length !== 3) {
+      await send(
+        env,
+        chatId,
+        "Usage:\n/pullback GBPUSD 1H"
+      );
+      return;
+    }
+
+    const input = parts[1];
+    const timeframe = parts[2].toUpperCase();
+
+    if (!TF[timeframe]) {
+      await send(
+        env,
+        chatId,
+        "Invalid timeframe.\nUse 15M, 1H, 4H or 1D."
+      );
+      return;
+    }
+
+    const symbol = yahooSymbol(input);
+
+    try {
+      const raw = await yahoo(symbol, timeframe);
+      const candles = completedCandles(raw, timeframe);
+
+      if (candles.length < 50) {
+        throw new Error("Not enough market data");
+      }
+
+      const result = detectPullback(candles);
+
+      let out =
+        `↩️ ${displaySymbol(symbol)} PULLBACK\n\n` +
+        `⏱️ ${timeframe}\n` +
+        `Status: ${result.status}\n` +
+        `Direction: ${result.direction}\n` +
+        `Price: ${price(result.price)}\n` +
+        `Trend: ${result.trend}`;
+
+      await send(env, chatId, out);
+
+    } catch (e) {
+      await send(
+        env,
+        chatId,
+        `❌ Could not analyze pullback for ${input} ${timeframe}.`
+      );
+    }
+
     return;
   }
 
